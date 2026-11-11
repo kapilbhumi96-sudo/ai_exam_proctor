@@ -138,6 +138,17 @@ class RuleEngineTest {
     }
 
     @Test
+    void activeStartsReportsWhenOpenEventsBegan() {
+        feed(0, 3000, 0, Optional.empty());
+
+        assertEquals(1, engine.activeStarts().size());
+        assertEquals(0L, engine.activeStarts().get(EventType.NO_FACE).longValue());
+
+        feed(3100, 3600, 1, pose(0, 0));
+        assertTrue(engine.activeStarts().isEmpty());
+    }
+
+    @Test
     void configRejectsInvalidValues() {
         assertThrows(IllegalArgumentException.class, () -> new RuleConfig(-1, 1, 1, 1, 25, 20));
         assertThrows(IllegalArgumentException.class, () -> new RuleConfig(1, 1, 1, 1, 0, 20));

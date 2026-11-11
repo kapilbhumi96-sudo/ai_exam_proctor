@@ -10,11 +10,12 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 
-/** Simple Swing window that shows the live camera feed and a status line. */
+/** Main window: live camera feed with a status line, and the session panel on the right. */
 public class PreviewWindow extends JFrame {
 
     private final JLabel imageLabel = new JLabel();
     private final JLabel statusLabel = new JLabel(" Waiting for camera...");
+    private final SessionPanel sessionPanel = new SessionPanel();
 
     public PreviewWindow(String title, Runnable onClose) {
         super(title);
@@ -29,9 +30,14 @@ public class PreviewWindow extends JFrame {
         setLayout(new BorderLayout());
         add(imageLabel, BorderLayout.CENTER);
         add(statusLabel, BorderLayout.SOUTH);
+        add(sessionPanel, BorderLayout.EAST);
         imageLabel.setPreferredSize(new Dimension(640, 480));
         pack();
         setLocationRelativeTo(null);
+    }
+
+    public SessionPanel sessionPanel() {
+        return sessionPanel;
     }
 
     /** Safe to call from any thread. */

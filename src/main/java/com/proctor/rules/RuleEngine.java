@@ -3,6 +3,7 @@ package com.proctor.rules;
 import com.proctor.pose.HeadPose;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -83,6 +84,21 @@ public class RuleEngine {
             active.add(EventType.LOOKING_AWAY);
         }
         return active;
+    }
+
+    /** Events that are active right now, mapped to the time each one began (for the live risk score). */
+    public EnumMap<EventType, Long> activeStarts() {
+        EnumMap<EventType, Long> starts = new EnumMap<>(EventType.class);
+        if (noFace.isActive()) {
+            starts.put(EventType.NO_FACE, noFace.activeStartMillis());
+        }
+        if (multipleFaces.isActive()) {
+            starts.put(EventType.MULTIPLE_FACES, multipleFaces.activeStartMillis());
+        }
+        if (lookingAway.isActive()) {
+            starts.put(EventType.LOOKING_AWAY, lookingAway.activeStartMillis());
+        }
+        return starts;
     }
 
     private void step(EventType type, SustainedCondition rule, boolean condition, long now,
