@@ -7,7 +7,7 @@ Desktop proctoring app that detects face absence, multiple faces and looking-awa
 - [x] Week 2 - Face detection
 - [x] Week 3 - Head pose
 - [x] Week 4 - Rule engine
-- [x] Week 5 - Event logger, risk score, alert UI
+- [x] Week 5 - Event logger , risk score , alert UI
 - [ ] Week 6 - Calibration and tuning
 - [ ] Week 7 - AI report
 - [ ] Week 8 - QA and release
