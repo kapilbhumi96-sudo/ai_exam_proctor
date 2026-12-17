@@ -19,3 +19,4 @@ reports/
 testdata/
 *.db
 .env
+reports/

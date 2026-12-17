@@ -9,6 +9,8 @@ import com.proctor.detection.YuNetFaceDetector;
 import com.proctor.engine.ProctorEngine;
 import com.proctor.risk.RiskConfig;
 import com.proctor.risk.RiskResult;
+import com.proctor.report.ReportConfig;
+import com.proctor.report.ReportRunner;
 import com.proctor.risk.RiskTracker;
 import com.proctor.rules.EventType;
 import com.proctor.rules.EventUpdate;
@@ -37,7 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Week 6 entry point: webcam -> face detection -> ProctorEngine (calibration, pose, rules) -> risk, panel, database.
+ * Week 7 entry point: webcam -> face detection -> ProctorEngine (calibration, pose, rules) -> risk, panel, database.
  * The decision logic lives in ProctorEngine, which the replay tool (eval.ReplayRunner) shares.
  */
 public class App {
@@ -60,7 +62,7 @@ public class App {
         String candidate = askCandidateName();
         EventStore store = openStore();
 
-        PreviewWindow window = new PreviewWindow("AI Proctor - Week 6: Calibration", () -> windowOpen.set(false));
+        PreviewWindow window = new PreviewWindow("AI Proctor - Week 7: Reports", () -> windowOpen.set(false));
         SwingUtilities.invokeAndWait(() -> window.setVisible(true));
 
         FpsMeter fpsMeter = new FpsMeter();
@@ -160,6 +162,7 @@ public class App {
                     System.err.println("Could not save the session summary: " + e.getMessage());
                 }
                 showSummary(candidate, sessionId, sessionStart, lastTimestamp, finalRisk);
+                offerReport(store, sessionId);
             }
         }
 
@@ -189,8 +192,7 @@ public class App {
 
     private static void showSummary(String candidate, long sessionId, long startMillis, long endMillis, RiskResult result) {
         String text = String.format(Locale.ROOT,
-                "Candidate: %s%nDuration: %s%n%s%n%nNo face: %d (%.0f s)%nMultiple faces: %d (%.0f s)%nLooking away: %d " +
-                        "(%.0f s)%n%nSaved as session #%d in %s",
+                "Candidate: %s%nDuration: %s%n%s%n%nNo face: %d (%.0f s)%nMultiple faces: %d (%.0f s)%nLooking away: %d (%.0f s)%n%nSaved as session #%d in %s",
                 candidate, TimeFormat.mmss(endMillis - startMillis), result.summaryLine(),
                 result.countOf(EventType.NO_FACE), result.durationOf(EventType.NO_FACE) / 1000.0,
                 result.countOf(EventType.MULTIPLE_FACES), result.durationOf(EventType.MULTIPLE_FACES) / 1000.0,
@@ -200,6 +202,25 @@ public class App {
         System.out.println("=== Session summary ===");
         System.out.println(text);
         JOptionPane.showMessageDialog(null, text, "Session summary", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    /** Asks whether to create the report for this session, then writes it and opens it in the browser. */
+    private static void offerReport(EventStore store, long sessionId) {
+        int answer = JOptionPane.showConfirmDialog(null,
+                "Create the report for this session?\n(If a GEMINI_API_KEY is set, only an event summary is sent: no video, no name.)",
+                "Report", JOptionPane.YES_NO_OPTION);
+        if (answer != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            ReportRunner.Generated generated = ReportRunner.generateAndSave(store, sessionId,
+                    ReportConfig.fromEnvironment(System.getenv()), Path.of("reports"));
+            System.out.println(generated.result().note());
+            System.out.println("Report written to " + generated.file().toAbsolutePath());
+            ReportRunner.openInBrowser(generated.file());
+        } catch (Exception e) {
+            System.err.println("Could not create the report: " + e.getMessage());
+        }
     }
 
     private static String askCandidateName() throws Exception {
