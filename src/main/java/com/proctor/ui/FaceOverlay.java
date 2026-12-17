@@ -26,6 +26,7 @@ public final class FaceOverlay {
     private static final Scalar RED = new Scalar(0, 0, 255, 0);
     private static final Scalar YELLOW = new Scalar(0, 255, 255, 0);
     private static final Scalar WHITE = new Scalar(255, 255, 255, 0);
+    private static final Scalar BLUE = new Scalar(200, 90, 0, 0);
 
     private static final int BANNER_HEIGHT = 28;
 
@@ -82,5 +83,11 @@ public final class FaceOverlay {
         }
         rectangle(frame, new Point(0, 0), new Point(frame.cols(), BANNER_HEIGHT), RED, -1, LINE_8, 0);
         putText(frame, text.toString(), new Point(8, 19), FONT_HERSHEY_SIMPLEX, 0.55, WHITE, 1, LINE_AA, false);
+    }
+
+    /** Draws a blue banner across the top of the frame with a message (used during calibration). */
+    public static void drawNotice(Mat frame, String text) {
+        rectangle(frame, new Point(0, 0), new Point(frame.cols(), BANNER_HEIGHT), BLUE, -1, LINE_8, 0);
+        putText(frame, text, new Point(8, 19), FONT_HERSHEY_SIMPLEX, 0.55, WHITE, 1, LINE_AA, false);
     }
 }

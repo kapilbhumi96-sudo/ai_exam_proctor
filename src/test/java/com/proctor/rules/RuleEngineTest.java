@@ -149,6 +149,57 @@ class RuleEngineTest {
     }
 
     @Test
+    void aFaceLostRightAfterATurnIsLookingAwayNotNoFace() {
+        feed(0, 500, 1, pose(40, 0));
+
+        List<EventUpdate> whileLost = feed(600, 5400, 0, Optional.empty());
+
+        assertEquals(1, whileLost.size());
+        assertEquals(EventType.LOOKING_AWAY, whileLost.get(0).type());
+        assertEquals(EventUpdate.Kind.STARTED, whileLost.get(0).kind());
+        assertEquals(0, whileLost.get(0).startMillis());
+    }
+
+    @Test
+    void afterTheFaceLossWindowItBecomesNoFace() {
+        feed(0, 500, 1, pose(40, 0));
+        feed(600, 5400, 0, Optional.empty());
+
+        List<EventUpdate> later = feed(5500, 8600, 0, Optional.empty());
+
+        boolean awayEnded = later.stream().anyMatch(u -> u.type() == EventType.LOOKING_AWAY && u.kind() == EventUpdate.Kind.ENDED);
+        boolean noFaceStarted = later.stream().anyMatch(u -> u.type() == EventType.NO_FACE && u.kind() == EventUpdate.Kind.STARTED);
+        assertTrue(awayEnded);
+        assertTrue(noFaceStarted);
+    }
+
+    @Test
+    void aFaceLostWhileLookingStraightIsStillNoFace() {
+        feed(0, 500, 1, pose(5, 0));
+
+        List<EventUpdate> updates = feed(600, 3600, 0, Optional.empty());
+
+        assertEquals(1, updates.size());
+        assertEquals(EventType.NO_FACE, updates.get(0).type());
+    }
+
+    @Test
+    void theTurnedAwayWindowCanBeConfigured() {
+        RuleEngine shortWindow = new RuleEngine(new RuleConfig(3000, 1500, 2000, 500, 25, 20, 1000));
+        for (long t = 0; t <= 500; t += STEP_MS) {
+            shortWindow.update(t, 1, pose(40, 0));
+        }
+        List<EventUpdate> updates = new ArrayList<>();
+        for (long t = 600; t <= 4700; t += STEP_MS) {
+            updates.addAll(shortWindow.update(t, 0, Optional.empty()));
+        }
+
+        // The window ends 1 s after the face was last seen (at 1500 ms). NO_FACE then needs its 3 s grace
+        // period, so it starts at 4600 ms. With the default 5 s window nothing would have started yet.
+        assertTrue(updates.stream().anyMatch(u -> u.type() == EventType.NO_FACE && u.kind() == EventUpdate.Kind.STARTED));
+    }
+
+    @Test
     void configRejectsInvalidValues() {
         assertThrows(IllegalArgumentException.class, () -> new RuleConfig(-1, 1, 1, 1, 25, 20));
         assertThrows(IllegalArgumentException.class, () -> new RuleConfig(1, 1, 1, 1, 0, 20));

@@ -1,20 +1,18 @@
 package com.proctor;
 
+import com.proctor.calibration.CalibrationConfig;
 import com.proctor.capture.CaptureConfig;
 import com.proctor.capture.FramePacket;
 import com.proctor.capture.WebcamCapture;
 import com.proctor.detection.FaceResult;
 import com.proctor.detection.YuNetFaceDetector;
-import com.proctor.pose.HeadPose;
-import com.proctor.pose.HeadPoseEstimator;
-import com.proctor.pose.PoseSmoother;
+import com.proctor.engine.ProctorEngine;
 import com.proctor.risk.RiskConfig;
 import com.proctor.risk.RiskResult;
 import com.proctor.risk.RiskTracker;
 import com.proctor.rules.EventType;
 import com.proctor.rules.EventUpdate;
 import com.proctor.rules.RuleConfig;
-import com.proctor.rules.RuleEngine;
 import com.proctor.storage.EventStore;
 import com.proctor.storage.InMemoryEventStore;
 import com.proctor.storage.SqliteEventStore;
@@ -32,17 +30,15 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Week 5 entry point: webcam -> face + pose -> rule engine -> risk score, side panel and database.
- * Events and a session summary are saved to data/proctor.db.
+ * Week 6 entry point: webcam -> face detection -> ProctorEngine (calibration, pose, rules) -> risk, panel, database.
+ * The decision logic lives in ProctorEngine, which the replay tool (eval.ReplayRunner) shares.
  */
 public class App {
 
@@ -64,12 +60,13 @@ public class App {
         String candidate = askCandidateName();
         EventStore store = openStore();
 
-        PreviewWindow window = new PreviewWindow("AI Proctor - Week 5: Risk and Logging", () -> windowOpen.set(false));
+        PreviewWindow window = new PreviewWindow("AI Proctor - Week 6: Calibration", () -> windowOpen.set(false));
         SwingUtilities.invokeAndWait(() -> window.setVisible(true));
 
         FpsMeter fpsMeter = new FpsMeter();
-        PoseSmoother smoother = new PoseSmoother(0.4);
-        RuleEngine rules = new RuleEngine(RuleConfig.defaults());
+        ProctorEngine engine = new ProctorEngine(RuleConfig.defaults(), CalibrationConfig.defaults(),
+                ProctorEngine.DEFAULT_SMOOTHING);
+        window.sessionPanel().setRecalibrateAction(engine::requestRecalibration);
         RiskTracker risk = new RiskTracker(RiskConfig.defaults());
 
         long sessionId = -1;
@@ -108,35 +105,31 @@ public class App {
                     List<FaceResult> faces = detector.detect(packet.mat());
                     long detectMs = (System.nanoTime() - start) / 1_000_000;
 
-                    FaceOverlay.draw(packet.mat(), faces);
+                    // All decisions (main face, pose, calibration, rules) happen in the engine.
+                    ProctorEngine.Output out = engine.process(faces, now);
 
-                    // Head pose is computed for the largest face (the closest person).
-                    String poseText = "no pose";
-                    Optional<HeadPose> poseForRules = Optional.empty();
-                    Optional<FaceResult> main = faces.stream()
-                            .filter(FaceResult::hasLandmarks)
-                            .max(Comparator.comparingInt(FaceResult::area));
-                    if (main.isPresent()) {
-                        Optional<HeadPose> raw = HeadPoseEstimator.estimate(main.get().landmarks());
-                        if (raw.isPresent()) {
-                            HeadPose pose = smoother.update(raw.get());
-                            poseForRules = Optional.of(pose);
-                            FaceOverlay.drawPose(packet.mat(), main.get(), pose);
-                            poseText = String.format(Locale.ROOT, "yaw %+.0f pitch %+.0f roll %+.0f",
-                                    pose.yaw(), pose.pitch(), pose.roll());
-                        }
-                    } else {
-                        smoother.reset();
+                    FaceOverlay.draw(packet.mat(), faces);
+                    if (out.mainFace().isPresent() && out.pose().isPresent()) {
+                        FaceOverlay.drawPose(packet.mat(), out.mainFace().get(), out.pose().get());
                     }
 
-                    // Rules: events start and end here.
-                    for (EventUpdate update : rules.update(now, faces.size(), poseForRules)) {
+                    if (out.message().isPresent()) {
+                        String line = "[" + TimeFormat.mmss(now - sessionStart) + "] " + out.message().get();
+                        System.out.println(line);
+                        window.sessionPanel().appendLine(line);
+                    }
+                    for (EventUpdate update : out.updates()) {
                         handleUpdate(update, sessionStart, sessionId, store, risk, window);
                     }
-                    FaceOverlay.drawAlerts(packet.mat(), rules.activeTypes());
+
+                    if (out.banner().isPresent()) {
+                        FaceOverlay.drawNotice(packet.mat(), out.banner().get());
+                    } else {
+                        FaceOverlay.drawAlerts(packet.mat(), out.active());
+                    }
 
                     // Risk score, including events that are still running.
-                    RiskResult snapshot = risk.snapshot(rules.activeStarts(), now);
+                    RiskResult snapshot = risk.snapshot(out.activeStarts(), now);
                     String riskText = snapshot.summaryLine() + snapshot.totalEvents();
                     if (!riskText.equals(lastRiskText)) {
                         window.sessionPanel().setRisk(snapshot);
@@ -147,6 +140,8 @@ public class App {
                     BufferedImage copy = copyOf(toImage.convert(frame)); // converter may reuse its buffer
 
                     fpsMeter.tick();
+                    String poseText = out.pose().map(p -> String.format(Locale.ROOT,
+                            "yaw %+.0f pitch %+.0f roll %+.0f", p.yaw(), p.pitch(), p.roll())).orElse("no pose");
                     String status = String.format(Locale.ROOT, "faces %d | %s | %.1f FPS | detect %d ms | dropped %d",
                             faces.size(), poseText, fpsMeter.fps(), detectMs, capture.queue().droppedCount());
                     window.showFrame(copy, status);
@@ -155,7 +150,7 @@ public class App {
 
             // Session over: close any event that is still running, then save the final result.
             if (sessionId >= 0) {
-                for (EventUpdate update : rules.flush(lastTimestamp)) {
+                for (EventUpdate update : engine.flush(lastTimestamp)) {
                     handleUpdate(update, sessionStart, sessionId, store, risk, window);
                 }
                 RiskResult finalRisk = risk.snapshot(Map.of(), lastTimestamp);
@@ -194,7 +189,8 @@ public class App {
 
     private static void showSummary(String candidate, long sessionId, long startMillis, long endMillis, RiskResult result) {
         String text = String.format(Locale.ROOT,
-                "Candidate: %s%nDuration: %s%n%s%n%nNo face: %d (%.0f s)%nMultiple faces: %d (%.0f s)%nLooking away: %d (%.0f s)%n%nSaved as session #%d in %s",
+                "Candidate: %s%nDuration: %s%n%s%n%nNo face: %d (%.0f s)%nMultiple faces: %d (%.0f s)%nLooking away: %d " +
+                        "(%.0f s)%n%nSaved as session #%d in %s",
                 candidate, TimeFormat.mmss(endMillis - startMillis), result.summaryLine(),
                 result.countOf(EventType.NO_FACE), result.durationOf(EventType.NO_FACE) / 1000.0,
                 result.countOf(EventType.MULTIPLE_FACES), result.durationOf(EventType.MULTIPLE_FACES) / 1000.0,

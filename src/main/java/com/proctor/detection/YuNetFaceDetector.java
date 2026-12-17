@@ -15,12 +15,10 @@ import java.util.List;
 /**
  * Face detector based on OpenCV's YuNet model. Besides the face box and confidence it returns
  * five landmarks (both eyes, nose tip, both mouth corners), which Week 3 uses for head pose.
- * Not thread-safe: use it from one thread.
  */
 public class YuNetFaceDetector implements AutoCloseable {
 
     private static final String MODEL = "/models/face_detection_yunet_2023mar.onnx";
-    /** The real model is about 230 KB. Anything much smaller is a broken download. */
     private static final long MIN_MODEL_BYTES = 100_000;
     private static final int MIN_FACE_SIZE_PX = 20;
 
@@ -45,7 +43,7 @@ public class YuNetFaceDetector implements AutoCloseable {
                     + " bytes, so it is not the real model (probably a Git LFS pointer). "
                     + "Download it again in your browser, see docs/week-3-guide.md, step 1.");
         }
-        // The input size is a placeholder here; detect() sets the real frame size.
+
         this.detector = FaceDetectorYN.create(model.toString(), "", new Size(320, 320),
                 scoreThreshold, 0.3f, 5000, 0, 0);
         if (detector == null || detector.isNull()) {
@@ -57,7 +55,7 @@ public class YuNetFaceDetector implements AutoCloseable {
         return scoreThreshold;
     }
 
-    /** Detects faces in a BGR frame. The frame is not modified. */
+
     public List<FaceResult> detect(Mat frame) {
         List<FaceResult> result = new ArrayList<>();
         if (frame == null || frame.empty()) {
@@ -76,8 +74,7 @@ public class YuNetFaceDetector implements AutoCloseable {
             if (faces.empty()) {
                 return result;
             }
-            // One row per face, 15 columns:
-            // x, y, w, h, rightEye(x,y), leftEye(x,y), nose(x,y), rightMouth(x,y), leftMouth(x,y), score
+
             FloatIndexer data = faces.createIndexer();
             try {
                 for (int row = 0; row < faces.rows(); row++) {

@@ -10,12 +10,16 @@ package com.proctor.rules;
  *                              (stops one event from splitting into many when the signal flickers)
  * @param yawLimitDeg           |yaw| above this counts as looking away
  * @param pitchLimitDeg         |pitch| above this counts as looking away
+ * @param turnedAwayFaceLossMs  if the face disappears while the head was already turned past a limit,
+ *                              it counts as LOOKING_AWAY (not NO_FACE) for up to this long
  */
 public record RuleConfig(long noFaceGraceMs, long multipleFacesGraceMs, long lookAwayGraceMs,
-                         long recoveryMs, double yawLimitDeg, double pitchLimitDeg) {
+                         long recoveryMs, double yawLimitDeg, double pitchLimitDeg,
+                         long turnedAwayFaceLossMs) {
 
     public RuleConfig {
-        if (noFaceGraceMs < 0 || multipleFacesGraceMs < 0 || lookAwayGraceMs < 0 || recoveryMs < 0) {
+        if (noFaceGraceMs < 0 || multipleFacesGraceMs < 0 || lookAwayGraceMs < 0
+                || recoveryMs < 0 || turnedAwayFaceLossMs < 0) {
             throw new IllegalArgumentException("times must be >= 0");
         }
         if (yawLimitDeg <= 0 || pitchLimitDeg <= 0) {
@@ -23,8 +27,20 @@ public record RuleConfig(long noFaceGraceMs, long multipleFacesGraceMs, long loo
         }
     }
 
-    /** Starting values. Tune them with your own measurements (docs/week-4-guide.md, step 5). */
+    /** Same as the Week 4 constructor: the face-loss window defaults to 5 seconds. */
+    public RuleConfig(long noFaceGraceMs, long multipleFacesGraceMs, long lookAwayGraceMs,
+                      long recoveryMs, double yawLimitDeg, double pitchLimitDeg) {
+        this(noFaceGraceMs, multipleFacesGraceMs, lookAwayGraceMs, recoveryMs, yawLimitDeg, pitchLimitDeg, 5000);
+    }
+
+    /** Starting values. Tune them with the replay tool (docs/week-6-guide.md). */
     public static RuleConfig defaults() {
-        return new RuleConfig(3000, 1500, 2000, 500, 25.0, 20.0);
+        return new RuleConfig(3000, 1500, 2000, 500, 25.0, 20.0, 5000);
+    }
+
+    /** A copy with different look-away settings, used by the tuning sweep. */
+    public RuleConfig withLookAway(double yawLimit, double pitchLimit, long graceMs) {
+        return new RuleConfig(noFaceGraceMs, multipleFacesGraceMs, graceMs, recoveryMs,
+                yawLimit, pitchLimit, turnedAwayFaceLossMs);
     }
 }

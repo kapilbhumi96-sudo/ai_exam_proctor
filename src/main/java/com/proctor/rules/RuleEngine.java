@@ -17,7 +17,8 @@ import com.proctor.rules.SustainedCondition.Change;
  * Rules:
  *  - NO_FACE:        no face visible
  *  - MULTIPLE_FACES: two or more faces visible
- *  - LOOKING_AWAY:   a face is visible but |yaw| or |pitch| is past its limit
+ *  - LOOKING_AWAY:   a face is visible but |yaw| or |pitch| is past its limit; also when the face
+ *                    vanishes right after the head turned past a limit (turned so far the detector lost it)
  *
  * Each rule has a grace period (so a blink or a quick glance is ignored) and a recovery period
  * (so one long event is not chopped into pieces). Call update() once per frame with the frame's
@@ -29,6 +30,9 @@ public class RuleEngine {
     private final SustainedCondition noFace;
     private final SustainedCondition multipleFaces;
     private final SustainedCondition lookingAway;
+
+    private long lastFaceSeenMillis = -1;
+    private boolean lastPoseOverLimit;
 
     private int peakFaces;
     private double peakYaw;
@@ -52,11 +56,21 @@ public class RuleEngine {
     public List<EventUpdate> update(long nowMillis, int faceCount, Optional<HeadPose> pose) {
         List<EventUpdate> updates = new ArrayList<>();
 
-        boolean looksAway = faceCount >= 1 && pose.isPresent()
-                && (Math.abs(pose.get().yaw()) > config.yawLimitDeg()
-                || Math.abs(pose.get().pitch()) > config.pitchLimitDeg());
+        boolean poseOverLimit = pose.isPresent() && isOverLimit(pose.get());
+        if (faceCount >= 1) {
+            lastFaceSeenMillis = nowMillis;
+            if (pose.isPresent()) {
+                lastPoseOverLimit = poseOverLimit;
+            }
+        }
+        // The face vanished right after the head was turned past a limit: the candidate turned so far
+        // that the detector lost the face. That is looking away, not an empty chair.
+        boolean faceLostWhileTurned = faceCount == 0 && lastPoseOverLimit && lastFaceSeenMillis >= 0
+                && nowMillis - lastFaceSeenMillis <= config.turnedAwayFaceLossMs();
 
-        step(EventType.NO_FACE, noFace, faceCount == 0, nowMillis, faceCount, pose, updates);
+        boolean looksAway = (faceCount >= 1 && poseOverLimit) || faceLostWhileTurned;
+
+        step(EventType.NO_FACE, noFace, faceCount == 0 && !faceLostWhileTurned, nowMillis, faceCount, pose, updates);
         step(EventType.MULTIPLE_FACES, multipleFaces, faceCount >= 2, nowMillis, faceCount, pose, updates);
         step(EventType.LOOKING_AWAY, lookingAway, looksAway, nowMillis, faceCount, pose, updates);
         return updates;
@@ -116,6 +130,10 @@ public class RuleEngine {
             out.add(new EventUpdate(EventUpdate.Kind.ENDED, type, rule.activeStartMillis(),
                     rule.lastEndMillis(), detailFor(type)));
         }
+    }
+
+    private boolean isOverLimit(HeadPose pose) {
+        return Math.abs(pose.yaw()) > config.yawLimitDeg() || Math.abs(pose.pitch()) > config.pitchLimitDeg();
     }
 
     private void flushOne(EventType type, SustainedCondition rule, long now, List<EventUpdate> out) {

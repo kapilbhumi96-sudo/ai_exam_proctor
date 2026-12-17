@@ -5,6 +5,7 @@ import com.proctor.risk.RiskResult;
 import com.proctor.rules.EventType;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -26,6 +27,7 @@ public class SessionPanel extends JPanel {
     private final JLabel riskLabel = new JLabel("Risk: LOW (0.0)");
     private final JLabel countsLabel = new JLabel();
     private final JTextArea log = new JTextArea();
+    private final JButton recalibrateButton = new JButton("Recalibrate");
 
     public SessionPanel() {
         setLayout(new BorderLayout(0, 8));
@@ -40,6 +42,7 @@ public class SessionPanel extends JPanel {
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         top.add(riskLabel);
         top.add(countsLabel);
+        top.add(recalibrateButton);
         add(top, BorderLayout.NORTH);
 
         log.setEditable(false);
@@ -49,6 +52,11 @@ public class SessionPanel extends JPanel {
         JScrollPane scroll = new JScrollPane(log);
         scroll.setBorder(BorderFactory.createTitledBorder("Events"));
         add(scroll, BorderLayout.CENTER);
+    }
+
+    /** What happens when the user clicks Recalibrate. */
+    public void setRecalibrateAction(Runnable action) {
+        recalibrateButton.addActionListener(e -> action.run());
     }
 
     public void setRisk(RiskResult risk) {

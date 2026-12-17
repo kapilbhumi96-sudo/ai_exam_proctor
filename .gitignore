@@ -1,8 +1,21 @@
+# Build output
 target/
+out/
+
+# IDE files
 .idea/
 *.iml
 .vscode/
 nbproject/private/
+
+# Compiled and log files
 *.class
 *.log
 .DS_Store
+
+# Private data: never push these
+data/
+reports/
+testdata/
+*.db
+.env
